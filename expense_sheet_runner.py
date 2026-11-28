@@ -38,11 +38,13 @@ def get_services():
     return build("drive", "v3", credentials=creds), gspread.authorize(creds)
 
 def read_credentials(gs_client):
+    """Read StayVista admin login from id!B1:B2. Google access uses the service account JSON."""
     ws = gs_client.open_by_key(SHEET_ID).worksheet(ID_TAB)
-    vals = [ws.cell(i, 2).value or "" for i in range(1, 5)]
-    if not all(str(v).strip() for v in vals):
-        raise ValueError("The id tab must contain admin username, admin password, Gmail address and Gmail app password in B1:B4.")
-    return str(vals[0]).strip(), str(vals[1]).strip(), str(vals[2]).strip(), str(vals[3]).strip().replace(" ", "")
+    username = str(ws.acell("B1").value or "").strip()
+    password = str(ws.acell("B2").value or "").strip()
+    if not username or not password:
+        raise ValueError("The id tab must contain the StayVista admin username in B1 and password in B2.")
+    return username, password
 
 # ================= SHEET =================
 def read_sheet_data(gs_client):
@@ -498,11 +500,12 @@ def log_expense(driver, drive_service, row, all_drive_files, mail, logs_ws, main
 def main():
     drive_service, gs_client = get_services()
     log("✅ Google services ready")
-    username, password, email_addr, email_password = read_credentials(gs_client)
+    username, password = read_credentials(gs_client)
     all_drive_files = list_drive_files(drive_service)
     rows, main_ws = read_sheet_data(gs_client)
     logs_ws = ensure_logs_tab(gs_client)
-    mail = connect_imap(email_addr, email_password)
+    # Gmail/IMAP credentials are not required; confirmation email lookup is disabled.
+    mail = None
     log(f"📋 {len(rows)} rows to process")
     if not rows:
         if mail: mail.logout()
