@@ -13,18 +13,20 @@ The workflow writes the secret to a temporary `credentials.json` file and remove
 
 The service-account email must have access to the configured Google spreadsheet and the bill Drive folder.
 
-## 2. Check the credential sheet
+## 2. Google Sheet access and admin login
 
-The runner reads cells B1:B4 of the `id` tab:
+The Python runner uses the Google service-account JSON from the `GOOGLE_SERVICE_ACCOUNT_JSON` GitHub secret to access Google Sheets and Drive.
+
+Share the expense spreadsheet and the bill Drive folder with the service-account email shown as `client_email` inside that JSON file.
+
+The runner reads the StayVista admin login from the `id` tab:
 
 | Cell | Value |
 |---|---|
-| B1 | StayVista admin username |
+| B1 | StayVista admin username / email |
 | B2 | StayVista admin password |
-| B3 | Gmail address |
-| B4 | Gmail app password |
 
-Enable IMAP for the Gmail account and use an app password where supported. If Gmail confirmation polling is unavailable, the expense can still submit; the Logs tab will use `SUBMITTED` as the fallback Expense ID.
+No Gmail address or Gmail app password is required. Confirmation-email/IMAP lookup is disabled; successful submissions are logged with the fallback Expense ID `SUBMITTED`.
 
 ## 3. Run manually
 
