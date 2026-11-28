@@ -51,6 +51,14 @@ jobs:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ github.workspace }}/credentials.json
           PYTHONUNBUFFERED: '1'
         run: python -u expense_sheet_runner.py
+      - name: Upload browser diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stayvista-browser-diagnostics
+          path: artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Remove temporary credentials
         if: always()
         run: rm -f credentials.json
