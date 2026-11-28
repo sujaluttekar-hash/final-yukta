@@ -189,7 +189,10 @@ def resolve_drive_file(drive_service, value, all_files):
 # ================= DRIVER =================
 def setup_driver():
     options = Options()
-    options.add_argument("--headless=new")
+    # GitHub Actions uses headless mode. Set HEADLESS=false when running locally
+    # to watch Chrome open and interact with the StayVista frontend.
+    if os.environ.get("HEADLESS", "true").strip().lower() not in ("0", "false", "no"):
+        options.add_argument("--headless=new")
     for arg in ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--window-size=1920,1080",
                 "--disable-popup-blocking", "--disable-notifications", "--disable-blink-features=AutomationControlled"]:
         options.add_argument(arg)
@@ -206,20 +209,93 @@ def setup_driver():
     return driver
 
 # ================= LOGIN =================
+def save_browser_diagnostics(driver, prefix="browser-error"):
+    """Save the current page screenshot and HTML for GitHub Actions debugging."""
+    try:
+        folder = Path("artifacts")
+        folder.mkdir(exist_ok=True)
+        driver.save_screenshot(str(folder / f"{prefix}.png"))
+        (folder / f"{prefix}.html").write_text(driver.page_source, encoding="utf-8")
+        log(f"🧾 Browser diagnostics saved in {folder.resolve()}")
+    except Exception as exc:
+        log(f"⚠️ Could not save browser diagnostics: {exc}")
+
 def login(driver, username, password):
-    wait = WebDriverWait(driver, 25)
-    log("🔐 Logging in...")
+    wait = WebDriverWait(driver, 35)
+    log("🔐 Opening StayVista admin login...")
     driver.get("https://admin.vistarooms.com/")
-    wait.until(EC.element_to_be_clickable((By.NAME, "email"))).send_keys(username)
-    driver.find_element(By.ID, "loginViaPasswordBtn").click()
-    wait.until(EC.element_to_be_clickable((By.NAME, "password"))).send_keys(password)
-    driver.find_element(By.ID, "loginViaPasswordBtn").click()
-    try: wait.until(EC.invisibility_of_element_located((By.NAME, "email")))
-    except TimeoutException: time.sleep(5)
+    log(f"🌐 Login page: {driver.current_url} | title: {driver.title}")
+
+    email_locators = [
+        (By.NAME, "email"),
+        (By.ID, "email"),
+        (By.CSS_SELECTOR, "input[type='email']"),
+        (By.CSS_SELECTOR, "input[autocomplete='username']"),
+    ]
+    email_field = None
+    for locator in email_locators:
+        try:
+            email_field = WebDriverWait(driver, 5).until(EC.visibility_of_element_located(locator))
+            if email_field.is_enabled():
+                break
+            email_field = None
+        except TimeoutException:
+            continue
+
+    if email_field is None:
+        try:
+            fields = driver.execute_script("""
+                return Array.from(document.querySelectorAll('input')).map(x => ({
+                    type:x.type, name:x.name, id:x.id, placeholder:x.placeholder,
+                    visible:!!(x.offsetWidth || x.offsetHeight || x.getClientRects().length)
+                }));
+            """)
+        except Exception:
+            fields = []
+        log(f"❌ Email field not found. URL={driver.current_url}; title={driver.title}; inputs={fields}")
+        save_browser_diagnostics(driver, "login-page")
+        raise RuntimeError("StayVista login form did not expose an email field. Check login-page.png/html in the GitHub Actions artifact; the site may have redirected, changed its form, or shown a security page.")
+
+    email_field.clear()
+    email_field.send_keys(username)
+
+    try:
+        password_button = wait.until(EC.element_to_be_clickable((By.ID, "loginViaPasswordBtn")))
+        password_button.click()
+    except TimeoutException:
+        log("⚠️ Password-login button not found; checking whether password field is already visible.")
+
+    password_locators = [
+        (By.NAME, "password"),
+        (By.ID, "password"),
+        (By.CSS_SELECTOR, "input[type='password']"),
+        (By.CSS_SELECTOR, "input[autocomplete='current-password']"),
+    ]
+    password_field = None
+    for locator in password_locators:
+        try:
+            password_field = WebDriverWait(driver, 12).until(EC.visibility_of_element_located(locator))
+            if password_field.is_enabled():
+                break
+            password_field = None
+        except TimeoutException:
+            continue
+    if password_field is None:
+        save_browser_diagnostics(driver, "password-page")
+        raise RuntimeError("StayVista password field did not appear after entering the username. See password-page.png/html artifact.")
+
+    password_field.clear()
+    password_field.send_keys(password)
+    try:
+        driver.find_element(By.ID, "loginViaPasswordBtn").click()
+    except Exception:
+        password_field.send_keys(Keys.RETURN)
+
+    time.sleep(5)
     if "login" in driver.current_url.lower():
-        raise RuntimeError("Login failed; verify credentials in the id sheet.")
-    time.sleep(2)
-    log("✅ Login successful")
+        save_browser_diagnostics(driver, "login-rejected")
+        raise RuntimeError("Login did not leave the login page. Verify the StayVista credentials and inspect login-rejected.png/html.")
+    log(f"✅ Login flow completed: {driver.current_url}")
 
 def open_expense_page(driver):
     for _ in range(3):
